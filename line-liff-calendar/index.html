@@ -8,11 +8,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
   <!-- Official LINE LIFF SDK v2 -->
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
-  <script src="./config.js?v=3" defer></script>
-  <script src="./app.js?v=3" defer></script>
+  <script src="./config.js?v=4" defer></script>
+  <script src="./app.js?v=4" defer></script>
 </head>
 <body>
   <!-- Compact Collapsible Demo / Simulator Bar (Auto-hidden once Google Sheets GAS_API_URL is connected) -->
@@ -76,8 +76,11 @@
   <main class="app-main">
     <!-- ==================== TAB 1: CALENDAR VIEW ==================== -->
     <section id="panelCalendar" role="tabpanel" aria-labelledby="tabBtnCalendar">
-      <!-- Slim Scrollable Group Filter Strip -->
+      <!-- Slim Scrollable Group Filter Strip + Last Updated Timestamp -->
       <div class="filter-bar-clean">
+        <div id="lastUpdatedBanner" style="font-size: 12px; color: var(--text-secondary); margin-bottom: 0.35rem; padding: 0 2px;">
+          อัปเดตข้อมูลล่าสุด: -
+        </div>
         <div id="groupFilterStrip" class="filter-strip" aria-label="ตัวกรองระดับและกลุ่มสิทธิ์"></div>
       </div>
 
@@ -351,6 +354,32 @@
         <button type="submit" class="btn btn-primary">บันทึกข้อมูล</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- ==================== DIALOG 5: EDIT EVENT PICKER (?mode=edit) ==================== -->
+  <dialog id="editPickerDialog" closedby="any" aria-labelledby="editPickerTitle">
+    <div class="dialog-header">
+      <h1 id="editPickerTitle">เลือกกิจกรรมเพื่อแก้ไข</h1>
+      <button type="button" class="btn btn-secondary btn-sm" data-close-dialog="editPickerDialog">ปิด</button>
+    </div>
+    <div id="editPickerBody" class="dialog-body"></div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" data-close-dialog="editPickerDialog">ปิด</button>
+    </div>
+  </dialog>
+
+  <!-- ==================== DIALOG 6: PERMISSION DENIED NOTICE ==================== -->
+  <dialog id="noPermDialog" closedby="any" aria-labelledby="noPermTitle">
+    <div class="dialog-header">
+      <h1 id="noPermTitle">ไม่มีสิทธิ์ดำเนินการ</h1>
+      <button type="button" class="btn btn-secondary btn-sm" data-close-dialog="noPermDialog">ปิด</button>
+    </div>
+    <div class="dialog-body">
+      <p id="noPermMessage" style="font-size: 14px; line-height: 1.6;"></p>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-primary" data-close-dialog="noPermDialog">เข้าใจแล้ว</button>
+    </div>
   </dialog>
 
   <div id="toastMsg" class="toast-msg" role="status" aria-live="polite" hidden></div>

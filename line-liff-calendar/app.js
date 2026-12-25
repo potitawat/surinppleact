@@ -397,6 +397,73 @@
     }
   }
 
+  function formatThaiDateTime(isoDateTime) {
+    if (!isoDateTime) return "ยังไม่มีการแก้ไข";
+    const d = new Date(isoDateTime);
+    if (Number.isNaN(d.getTime())) return String(isoDateTime);
+    const day = d.getDate();
+    const month = THAI_MONTHS[d.getMonth()];
+    const year = d.getFullYear() + 543;
+    const hh = pad2(d.getHours());
+    const mm = pad2(d.getMinutes());
+    return `${day} ${month} ${year} เวลา ${hh}:${mm} น.`;
+  }
+
+  function showNoPermissionDialog(actionName) {
+    const me = getCurrentMember();
+    const dlg = document.getElementById("noPermDialog");
+    const msgEl = document.getElementById("noPermMessage");
+    if (!dlg || !msgEl) {
+      showToast(`บัญชี LINE ของคุณยังไม่มีสิทธิ์${actionName}`);
+      return;
+    }
+    msgEl.textContent = `บัญชี LINE "${me?.realName || me?.lineName || "ของคุณ"}" ยังไม่ได้รับสิทธิ์ในการ${actionName} (เข้าดูปฏิทินได้อย่างเดียว) กรุณาติดต่อผู้ดูแลระบบเพื่อเปิดสิทธิ์ให้ในหน้าตั้งค่าครับ`;
+    dlg.showModal();
+  }
+
+  function openEditPickerDialog() {
+    const me = getCurrentMember();
+    const canPost = me?.isSuperAdmin || (me?.postGroups && me.postGroups.length > 0);
+    if (!canPost) {
+      showNoPermissionDialog("แก้ไขกิจกรรม");
+      return;
+    }
+
+    const editableEvents = db.events
+      .filter((ev) => canUserEditEvent(me, ev))
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "").localeCompare(b.startTime || ""));
+
+    const body = document.getElementById("editPickerBody");
+    if (editableEvents.length === 0) {
+      body.innerHTML = `<div class="empty-state">ยังไม่มีกิจกรรมในกลุ่มที่คุณมีสิทธิ์แก้ไข</div>`;
+    } else {
+      body.innerHTML = editableEvents
+        .map((ev) => {
+          const groups = (ev.groupIds || []).map(getGroupById).filter(Boolean);
+          const color = groups[0]?.color || "#06C755";
+          const timeText = ev.allDay
+            ? "ตลอดวัน"
+            : `${ev.startTime || "-"}${ev.endTime ? ` - ${ev.endTime}` : ""} น.`;
+          return `
+            <div class="event-card" style="cursor:default;align-items:center;">
+              <span class="event-color-bar" style="background:${escapeHtml(color)};align-self:stretch;"></span>
+              <div class="event-card-body">
+                <div class="event-time-badge">${escapeHtml(formatThaiDate(ev.date))} • ${escapeHtml(timeText)}</div>
+                <div class="event-title">${escapeHtml(ev.title)}</div>
+                <div style="display:flex;gap:0.4rem;margin-top:0.45rem;">
+                  <button type="button" class="btn btn-primary btn-sm" data-pick-edit="${escapeHtml(ev.id)}">แก้ไข</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-pick-delete="${escapeHtml(ev.id)}">ลบ</button>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    document.getElementById("editPickerDialog").showModal();
+  }
+
   function applyDeepLinkMode() {
     const params = new URLSearchParams(window.location.search);
     let mode = params.get("mode");
@@ -420,15 +487,17 @@
         state.activePrimaryTab = "settings";
         renderAll();
       } else {
-        showToast("เมนูตั้งค่าสำหรับผู้ดูแลหลัก (Super Admin) เท่านั้น");
+        showNoPermissionDialog("ตั้งค่าสิทธิ์สมาชิก");
       }
     } else if (mode === "add") {
       const canPost = me?.isSuperAdmin || (me?.postGroups && me.postGroups.length > 0);
       if (canPost) {
         openEventFormDialog();
       } else {
-        showToast("บัญชีของคุณมีสิทธิ์เข้าดูอย่างเดียว ไม่สามารถลงกิจกรรมได้");
+        showNoPermissionDialog("เพิ่มกิจกรรม");
       }
+    } else if (mode === "edit") {
+      openEditPickerDialog();
     } else if (mode === "profile") {
       openProfileDialog();
     }
@@ -521,6 +590,11 @@
     const postGroups = member.isSuperAdmin
       ? db.groups
       : db.groups.filter((g) => (member.postGroups || []).includes(g.id));
+
+    const lastUpdatedEl = document.getElementById("lastUpdatedBanner");
+    if (lastUpdatedEl) {
+      lastUpdatedEl.textContent = `อัปเดตล่าสุด: ${formatThaiDateTime(db.lastUpdatedAt)}`;
+    }
 
     const greetingEl = document.getElementById("greetingLine");
     if (greetingEl) {
@@ -1302,6 +1376,7 @@
         db.events.push(payload);
       }
 
+      db.lastUpdatedAt = new Date().toISOString();
       saveLocalDb();
       if (isLiveMode) {
         await callGasApi("saveEvent", { event: payload });
@@ -1315,6 +1390,32 @@
       document.getElementById("eventFormDialog").close();
       renderAll();
       showToast(existingId ? "อัปเดตกิจกรรมเรียบร้อย" : "ลงกิจกรรมใหม่เรียบร้อย");
+    });
+
+    // Edit Picker Dialog Actions (?mode=edit)
+    document.getElementById("editPickerBody")?.addEventListener("click", async (e) => {
+      const editBtn = e.target.closest("[data-pick-edit]");
+      if (editBtn) {
+        const ev = db.events.find((item) => item.id === editBtn.dataset.pickEdit);
+        if (!ev) return;
+        document.getElementById("editPickerDialog").close();
+        openEventFormDialog(ev);
+        return;
+      }
+
+      const delBtn = e.target.closest("[data-pick-delete]");
+      if (delBtn) {
+        const evId = delBtn.dataset.pickDelete;
+        db.events = db.events.filter((item) => item.id !== evId);
+        db.lastUpdatedAt = new Date().toISOString();
+        saveLocalDb();
+        if (isLiveMode) {
+          await callGasApi("deleteEvent", { eventId: evId });
+        }
+        renderAll();
+        openEditPickerDialog();
+        showToast("ลบกิจกรรมแล้ว");
+      }
     });
 
     // Event Detail Actions
@@ -1334,6 +1435,7 @@
       const ev = db.events.find((item) => item.id === state.activeDetailEventId);
       if (!ev) return;
       db.events = db.events.filter((item) => item.id !== ev.id);
+      db.lastUpdatedAt = new Date().toISOString();
       saveLocalDb();
       if (isLiveMode) {
         await callGasApi("deleteEvent", { eventId: ev.id });

@@ -127,24 +127,57 @@ function routeBotCommand_(text, member, liffUrl) {
 
   var today = new Date();
   var todayIso = toIsoDateGas_(today);
+  var lastUpdatedIso = getConfigValue_("lastUpdatedAt", "");
+  var lastUpdatedText = formatThaiDateTimeGas_(lastUpdatedIso);
+
+  // ปุ่มที่ 1: กิจกรรมเดือนนี้ (ส่งทั้งข้อความสรุป + การ์ดพร้อมปุ่มเปิดปฏิทิน + แจ้งเวลาอัปเดตล่าสุด)
+  if (lower.indexOf("เดือนนี้") !== -1 || lower.indexOf("ปฏิทิน") !== -1) {
+    var monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    var monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    var startIso = toIsoDateGas_(monthStart);
+    var endIso = toIsoDateGas_(monthEnd);
+    var monthLabel = (THAI_MONTHS_SHORT_[today.getMonth()] || "") + " " + (today.getFullYear() + 543);
+    var monthEvs = getVisibleEventsInRange_(member, startIso, endIso);
+
+    var textMsg = buildMonthSummaryTextMessage_(monthLabel, lastUpdatedText, monthEvs, groupsMap);
+    var flexMsg = buildMonthCalendarFlexMessage_(monthLabel, lastUpdatedText, monthEvs, groupsMap, liffUrl);
+    return [textMsg, flexMsg];
+  }
+
+  // ปุ่มที่ 2: เพิ่มกิจกรรม (เช็กสิทธิ์ผ่าน LINE userId)
+  if (lower.indexOf("เพิ่มกิจกรรม") !== -1 || lower.indexOf("ลงกิจกรรม") !== -1) {
+    var canAdd = member.isSuperAdmin || (member.postGroups && member.postGroups.length > 0);
+    if (!canAdd) {
+      return [{
+        type: "text",
+        text: "บัญชี LINE ของคุณ (" + (member.realName || member.lineName) + ") ยังไม่มีสิทธิ์เพิ่มกิจกรรมครับ (เข้าดูได้อย่างเดียว)\nกรุณาติดต่อผู้ดูแลระบบเพื่อเปิดสิทธิ์"
+      }];
+    }
+    return [buildActionLaunchFlex_("เพิ่มกิจกรรมใหม่", "บัญชี LINE ของคุณผ่านการยืนยันสิทธิ์แล้ว กดปุ่มด้านล่างเพื่อเปิดฟอร์มลงกิจกรรม", "เปิดฟอร์มเพิ่มกิจกรรม", liffUrl + "?mode=add", "#06C755", member.isSuperAdmin ? liffUrl + "?mode=settings" : "")];
+  }
+
+  // ปุ่มที่ 3: แก้ไขกิจกรรม (เช็กสิทธิ์ผ่าน LINE userId)
+  if (lower.indexOf("แก้ไขกิจกรรม") !== -1 || lower.indexOf("แก้กิจกรรม") !== -1) {
+    var canEdit = member.isSuperAdmin || (member.postGroups && member.postGroups.length > 0);
+    if (!canEdit) {
+      return [{
+        type: "text",
+        text: "บัญชี LINE ของคุณ (" + (member.realName || member.lineName) + ") ยังไม่มีสิทธิ์แก้ไขกิจกรรมครับ (เข้าดูได้อย่างเดียว)\nกรุณาติดต่อผู้ดูแลระบบเพื่อเปิดสิทธิ์"
+      }];
+    }
+    return [buildActionLaunchFlex_("แก้ไข / ลบกิจกรรม", "บัญชี LINE ของคุณผ่านการยืนยันสิทธิ์แล้ว กดปุ่มด้านล่างเพื่อเลือกกิจกรรมที่ต้องการแก้ไข", "เลือกกิจกรรมเพื่อแก้ไข", liffUrl + "?mode=edit", "#D97706", member.isSuperAdmin ? liffUrl + "?mode=settings" : "")];
+  }
 
   if (lower.indexOf("วันนี้") !== -1) {
     var todayEvs = getVisibleEventsInRange_(member, todayIso, todayIso);
-    return [buildEventsFlexMessage_("กิจกรรมวันนี้", formatThaiShortDate_(todayIso), todayEvs, groupsMap, liffUrl)];
+    return [buildEventsFlexMessage_("กิจกรรมวันนี้", "อัปเดตล่าสุด: " + lastUpdatedText, todayEvs, groupsMap, liffUrl)];
   }
 
   if (lower.indexOf("สัปดาห์") !== -1 || lower.indexOf("อาทิตย์") !== -1 || lower.indexOf("เร็วๆ") !== -1) {
     var next7 = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
     var end7Iso = toIsoDateGas_(next7);
     var weekEvs = getVisibleEventsInRange_(member, todayIso, end7Iso);
-    return [buildEventsFlexMessage_("กิจกรรม 7 วันข้างหน้า", formatThaiShortDate_(todayIso) + " - " + formatThaiShortDate_(end7Iso), weekEvs, groupsMap, liffUrl)];
-  }
-
-  if (lower.indexOf("เดือนนี้") !== -1 || lower.indexOf("ปฏิทิน") !== -1) {
-    var monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    var endMonthIso = toIsoDateGas_(monthEnd);
-    var monthEvs = getVisibleEventsInRange_(member, todayIso, endMonthIso);
-    return [buildEventsFlexMessage_("กิจกรรมที่เหลือเดือนนี้", formatThaiShortDate_(todayIso) + " - " + formatThaiShortDate_(endMonthIso), monthEvs, groupsMap, liffUrl)];
+    return [buildEventsFlexMessage_("กิจกรรม 7 วันข้างหน้า", "อัปเดตล่าสุด: " + lastUpdatedText, weekEvs, groupsMap, liffUrl)];
   }
 
   if (lower.indexOf("สิทธิ์") !== -1 || lower.indexOf("โปรไฟล์") !== -1) {
@@ -157,6 +190,150 @@ function routeBotCommand_(text, member, liffUrl) {
 
   // Ignore unrelated casual chat messages so the bot is never annoying in group chats
   return [];
+}
+
+function buildMonthSummaryTextMessage_(monthLabel, lastUpdatedText, events, groupsMap) {
+  var lines = [
+    "📅 กิจกรรมเดือน " + monthLabel + " (" + events.length + " รายการ)",
+    "🕒 อัปเดตล่าสุด: " + lastUpdatedText,
+    "────────────────"
+  ];
+
+  if (events.length === 0) {
+    lines.push("ยังไม่มีกิจกรรมในเดือนนี้ตามระดับสิทธิ์ของคุณ");
+  } else {
+    events.slice(0, 20).forEach(function(ev, idx) {
+      var timeStr = ev.allDay
+        ? "ตลอดวัน"
+        : (ev.startTime || "") + (ev.endTime ? "-" + ev.endTime : "") + " น.";
+      var groupNames = ev.groupIds
+        .map(function(gid) { return groupsMap[gid] ? groupsMap[gid].name : ""; })
+        .filter(Boolean)
+        .join(", ");
+      var row = (idx + 1) + ". " + formatThaiShortDate_(ev.date) + " (" + timeStr + ") — " + ev.title;
+      if (ev.location) row += " [" + ev.location + "]";
+      if (groupNames) row += " {" + groupNames + "}";
+      lines.push(row);
+    });
+    if (events.length > 20) {
+      lines.push("...และอีก " + (events.length - 20) + " รายการ (กดดูในปฏิทินด้านล่าง)");
+    }
+  }
+
+  return {
+    type: "text",
+    text: lines.join("\n")
+  };
+}
+
+function buildMonthCalendarFlexMessage_(monthLabel, lastUpdatedText, events, groupsMap, liffUrl) {
+  return {
+    type: "flex",
+    altText: "เปิดปฏิทินเดือน " + monthLabel + " (อัปเดตล่าสุด: " + lastUpdatedText + ")",
+    contents: {
+      type: "bubble",
+      size: "kilo",
+      header: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: "#06C755",
+        contents: [
+          { type: "text", text: "ปฏิทินกิจกรรมเดือน " + monthLabel, color: "#FFFFFF", weight: "bold", size: "md" },
+          { type: "text", text: "อัปเดตล่าสุด: " + lastUpdatedText, color: "#E6FFF0", size: "xs", margin: "xs", wrap: true }
+        ]
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        contents: [
+          {
+            type: "text",
+            text: "พบ " + events.length + " กิจกรรมในเดือนนี้ตามสิทธิ์ของคุณ สามารถกดปุ่มด้านล่างเพื่อดูแบบตารางปฏิทิน 30 วันได้ทันที",
+            size: "sm",
+            color: "#333333",
+            wrap: true
+          }
+        ]
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        contents: [
+          {
+            type: "button",
+            style: "primary",
+            color: "#06C755",
+            height: "sm",
+            action: { type: "uri", label: "เปิดดูแบบปฏิทิน (30 วัน)", uri: liffUrl }
+          }
+        ]
+      }
+    }
+  };
+}
+
+function buildActionLaunchFlex_(title, desc, btnLabel, uri, accentColor, settingsUri) {
+  var footerButtons = [
+    {
+      type: "button",
+      style: "primary",
+      color: accentColor || "#06C755",
+      height: "sm",
+      action: { type: "uri", label: btnLabel, uri: uri }
+    }
+  ];
+
+  if (settingsUri) {
+    footerButtons.push({
+      type: "button",
+      style: "secondary",
+      height: "sm",
+      margin: "sm",
+      action: { type: "uri", label: "ตั้งค่าสิทธิ์สมาชิก (Super Admin)", uri: settingsUri }
+    });
+  }
+
+  return {
+    type: "flex",
+    altText: title,
+    contents: {
+      type: "bubble",
+      size: "kilo",
+      header: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: accentColor || "#06C755",
+        contents: [
+          { type: "text", text: title, color: "#FFFFFF", weight: "bold", size: "md" }
+        ]
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        contents: [
+          { type: "text", text: desc, size: "sm", color: "#333333", wrap: true }
+        ]
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        contents: footerButtons
+      }
+    }
+  };
+}
+
+function formatThaiDateTimeGas_(isoDateTime) {
+  if (!isoDateTime) return "ยังไม่มีการแก้ไข";
+  var d = new Date(isoDateTime);
+  if (isNaN(d.getTime())) return String(isoDateTime);
+  var tz = Session.getScriptTimeZone();
+  var day = Number(Utilities.formatDate(d, tz, "d"));
+  var monthIdx = Number(Utilities.formatDate(d, tz, "M")) - 1;
+  var year = Number(Utilities.formatDate(d, tz, "yyyy")) + 543;
+  var hm = Utilities.formatDate(d, tz, "HH:mm");
+  return day + " " + (THAI_MONTHS_SHORT_[monthIdx] || "") + " " + year + " เวลา " + hm + " น.";
 }
 
 function getVisibleEventsInRange_(member, startIso, endIso) {
@@ -681,6 +858,7 @@ function buildBootstrapForCaller_(caller) {
 
   return {
     defaultNewMemberGroup: getConfigValue_("defaultNewMemberGroup", "g_public"),
+    lastUpdatedAt: getConfigValue_("lastUpdatedAt", ""),
     groups: groups,
     members: members,
     events: visibleEvents
@@ -734,13 +912,18 @@ function saveEventWithRbac_(caller, ev) {
     caller.realName
   ];
 
+  var updated = false;
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]) === String(ev.id)) {
       sheet.getRange(i + 1, 1, 1, rowValues.length).setValues([rowValues]);
-      return;
+      updated = true;
+      break;
     }
   }
-  sheet.appendRow(rowValues);
+  if (!updated) {
+    sheet.appendRow(rowValues);
+  }
+  setConfigValue_("lastUpdatedAt", new Date().toISOString());
 }
 
 function deleteEventWithRbac_(caller, eventId) {
@@ -756,6 +939,7 @@ function deleteEventWithRbac_(caller, eventId) {
         throw new Error("คุณไม่มีสิทธิ์ลบกิจกรรมนี้");
       }
       sheet.deleteRow(i + 1);
+      setConfigValue_("lastUpdatedAt", new Date().toISOString());
       return;
     }
   }
