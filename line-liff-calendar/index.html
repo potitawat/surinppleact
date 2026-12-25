@@ -8,11 +8,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
   <!-- Official LINE LIFF SDK v2 -->
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
-  <script src="./config.js?v=2" defer></script>
-  <script src="./app.js?v=2" defer></script>
+  <script src="./config.js?v=3" defer></script>
+  <script src="./app.js?v=3" defer></script>
 </head>
 <body>
   <!-- Compact Collapsible Demo / Simulator Bar (Auto-hidden once Google Sheets GAS_API_URL is connected) -->
@@ -76,17 +76,8 @@
   <main class="app-main">
     <!-- ==================== TAB 1: CALENDAR VIEW ==================== -->
     <section id="panelCalendar" role="tabpanel" aria-labelledby="tabBtnCalendar">
-      <!-- Slim Group Filter Bar -->
-      <div class="access-card">
-        <div class="access-row">
-          <div class="access-summary-text">
-            <strong id="greetingLine">สิทธิ์การเข้าดูของคุณ</strong>
-            <span id="postCapabilityBadge"></span>
-          </div>
-          <button type="button" id="btnEditMyProfile" class="btn btn-secondary btn-sm">
-            โปรไฟล์ฉัน
-          </button>
-        </div>
+      <!-- Slim Scrollable Group Filter Strip -->
+      <div class="filter-bar-clean">
         <div id="groupFilterStrip" class="filter-strip" aria-label="ตัวกรองระดับและกลุ่มสิทธิ์"></div>
       </div>
 

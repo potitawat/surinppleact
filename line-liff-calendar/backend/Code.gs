@@ -1,29 +1,36 @@
 /**
  * ============================================================================
- * LINE LIFF Activity Calendar — Low-Code Backend (Google Apps Script + Sheets)
+ * LINE LIFF + LINE OA Bot Hybrid Backend (Google Apps Script + Google Sheets)
  * ============================================================================
- * วิธีติดตั้ง:
- * 1. สร้างไฟล์ Google Sheets ใหม่ 1 ไฟล์
- * 2. ไปที่เมนู ส่วนขยาย (Extensions) > Apps Script
- * 3. วางโค้ดไฟล์นี้ทั้งหมดลงใน Code.gs แล้วกด บันทึก
- * 4. กด การทำให้ใช้งานได้ (Deploy) > รายการใหม่ (New deployment)
- *    - ประเภท: เว็บแอป (Web app)
- *    - ดำเนินการในฐานะ (Execute as): ฉัน (Me)
- *    - ผู้ที่มีสิทธิ์เข้าถึง (Who has access): ทุกคน (Anyone)
- * 5. คัดลอก URL ที่ลงท้ายด้วย /exec ไปวางในไฟล์ config.js ช่อง GAS_API_URL
+ * ไฟล์เดียวทำหน้าที่ 2 อย่างพร้อมกัน (ใช้งานฟรี ไม่มีค่าเซิร์ฟเวอร์):
+ *  1) API หลังบ้านสำหรับเว็บปฏิทิน LINE LIFF (ดึง/ลง/แก้ไขกิจกรรม & หน้า Settings ติ๊กสิทธิ์)
+ *  2) Webhook สำหรับบอท LINE OA รับคำสั่งจาก Rich Menu แล้วตอบกลับเป็น Flex Message
+ *     เฉพาะกิจกรรมที่ผู้กดปุ่มมีสิทธิ์เข้าดูเท่านั้น (Reply Message ฟรีไม่จำกัด)
  *
- * หมายเหตุความปลอดภัย:
- * - ระบบตรวจสอบ Access Token กับเซิร์ฟเวอร์ LINE (https://api.line.me/v2/profile) ทุกครั้ง
- * - คนแรกที่ล็อกอินผ่าน LINE เข้ามาในระบบ จะได้สิทธิ์ผู้ดูแลหลัก (Super Admin) อัตโนมัติ
+ * วิธีตั้งค่า Script Properties (ใน Apps Script > ตั้งค่าโปรเจกต์ > คุณสมบัติสคริปต์):
+ *  - LINE_CHANNEL_ACCESS_TOKEN : Channel access token (long-lived) ของ LINE Messaging API
+ *  - LIFF_URL                  : https://liff.line.me/2013420876-S47htA4K
  */
+
+var THAI_MONTHS_SHORT_ = [
+  "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+  "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."
+];
 
 function doPost(e) {
   try {
     ensureSheetsInitialized_();
-    var body = JSON.parse(e.postData.contents || "{}");
+    var body = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+
+    // Route 1: LINE Messaging API Webhook (Rich Menu & Chat Bot commands)
+    if (Array.isArray(body.events)) {
+      handleLineWebhookEvents_(body.events);
+      return jsonResponse_({ ok: true });
+    }
+
+    // Route 2: LINE LIFF Web App API
     var action = body.action;
     var accessToken = body.accessToken;
-
     if (!accessToken) {
       return jsonResponse_({ ok: false, error: "ไม่พบ LINE Access Token" });
     }
@@ -85,6 +92,372 @@ function doPost(e) {
   }
 }
 
+// ============================================================================
+// LINE BOT WEBHOOK & FLEX MESSAGE BUILDERS (FREE REPLY API)
+// ============================================================================
+function handleLineWebhookEvents_(events) {
+  var props = PropertiesService.getScriptProperties();
+  var channelToken = props.getProperty("LINE_CHANNEL_ACCESS_TOKEN") || "";
+  var liffUrl = props.getProperty("LIFF_URL") || "https://liff.line.me/2013420876-S47htA4K";
+  if (!channelToken) return;
+
+  events.forEach(function(ev) {
+    if (!ev || !ev.replyToken) return;
+    if (ev.type !== "message" || !ev.message || ev.message.type !== "text") return;
+
+    var userId = ev.source && ev.source.userId ? ev.source.userId : "";
+    if (!userId) return;
+
+    var text = String(ev.message.text || "").trim();
+    var displayName = fetchLineBotUserDisplayName_(userId, channelToken) || "สมาชิก LINE";
+    var member = getOrRegisterMember_(userId, displayName);
+
+    var messages = routeBotCommand_(text, member, liffUrl);
+    if (messages && messages.length > 0) {
+      replyLineMessage_(ev.replyToken, messages, channelToken);
+    }
+  });
+}
+
+function routeBotCommand_(text, member, liffUrl) {
+  var lower = text.toLowerCase();
+  var groups = getAllGroups_();
+  var groupsMap = {};
+  groups.forEach(function(g) { groupsMap[g.id] = g; });
+
+  var today = new Date();
+  var todayIso = toIsoDateGas_(today);
+
+  if (lower.indexOf("วันนี้") !== -1) {
+    var todayEvs = getVisibleEventsInRange_(member, todayIso, todayIso);
+    return [buildEventsFlexMessage_("กิจกรรมวันนี้", formatThaiShortDate_(todayIso), todayEvs, groupsMap, liffUrl)];
+  }
+
+  if (lower.indexOf("สัปดาห์") !== -1 || lower.indexOf("อาทิตย์") !== -1 || lower.indexOf("เร็วๆ") !== -1) {
+    var next7 = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+    var end7Iso = toIsoDateGas_(next7);
+    var weekEvs = getVisibleEventsInRange_(member, todayIso, end7Iso);
+    return [buildEventsFlexMessage_("กิจกรรม 7 วันข้างหน้า", formatThaiShortDate_(todayIso) + " - " + formatThaiShortDate_(end7Iso), weekEvs, groupsMap, liffUrl)];
+  }
+
+  if (lower.indexOf("เดือนนี้") !== -1 || lower.indexOf("ปฏิทิน") !== -1) {
+    var monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    var endMonthIso = toIsoDateGas_(monthEnd);
+    var monthEvs = getVisibleEventsInRange_(member, todayIso, endMonthIso);
+    return [buildEventsFlexMessage_("กิจกรรมที่เหลือเดือนนี้", formatThaiShortDate_(todayIso) + " - " + formatThaiShortDate_(endMonthIso), monthEvs, groupsMap, liffUrl)];
+  }
+
+  if (lower.indexOf("สิทธิ์") !== -1 || lower.indexOf("โปรไฟล์") !== -1) {
+    return [buildMyPermissionFlex_(member, groupsMap, liffUrl)];
+  }
+
+  if (lower.indexOf("เมนู") !== -1 || lower.indexOf("วิธีใช้") !== -1 || lower === "help") {
+    return [buildQuickHelpMessage_(member, liffUrl)];
+  }
+
+  // Ignore unrelated casual chat messages so the bot is never annoying in group chats
+  return [];
+}
+
+function getVisibleEventsInRange_(member, startIso, endIso) {
+  var allEvents = getAllEvents_();
+  return allEvents
+    .filter(function(ev) {
+      var evEnd = ev.endDate && ev.endDate >= ev.date ? ev.endDate : ev.date;
+      var overlaps = ev.date <= endIso && evEnd >= startIso;
+      if (!overlaps) return false;
+      if (member.isSuperAdmin) return true;
+      return ev.groupIds.some(function(gid) {
+        return member.viewGroups.indexOf(gid) !== -1;
+      });
+    })
+    .sort(function(a, b) {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.startTime || "").localeCompare(b.startTime || "");
+    });
+}
+
+function buildEventsFlexMessage_(heading, rangeSubtitle, events, groupsMap, liffUrl) {
+  var quickReply = buildDefaultQuickReply_();
+
+  if (!events || events.length === 0) {
+    return {
+      type: "flex",
+      altText: heading + " — ไม่มีกิจกรรม",
+      quickReply: quickReply,
+      contents: {
+        type: "bubble",
+        size: "kilo",
+        header: {
+          type: "box",
+          layout: "vertical",
+          backgroundColor: "#06C755",
+          contents: [
+            { type: "text", text: heading, weight: "bold", color: "#FFFFFF", size: "md" },
+            { type: "text", text: rangeSubtitle, color: "#E6FFF0", size: "xs", margin: "xs" }
+          ]
+        },
+        body: {
+          type: "box",
+          layout: "vertical",
+          contents: [
+            { type: "text", text: "ไม่มีกิจกรรมในช่วงเวลานี้ตามระดับสิทธิ์ของคุณ", wrap: true, size: "sm", color: "#555555" }
+          ]
+        },
+        footer: {
+          type: "box",
+          layout: "vertical",
+          contents: [
+            {
+              type: "button",
+              style: "primary",
+              color: "#06C755",
+              height: "sm",
+              action: { type: "uri", label: "เปิดปฏิทินทั้งเดือน", uri: liffUrl }
+            }
+          ]
+        }
+      }
+    };
+  }
+
+  // Up to 10 bubbles in a Flex Carousel
+  var bubbles = events.slice(0, 10).map(function(ev) {
+    var primaryGroup = groupsMap[ev.groupIds[0]] || { name: "ทั่วไป", color: "#06C755" };
+    var groupNames = ev.groupIds
+      .map(function(gid) { return groupsMap[gid] ? groupsMap[gid].name : ""; })
+      .filter(Boolean)
+      .join(", ");
+
+    var timeText = ev.allDay
+      ? "ตลอดทั้งวัน"
+      : (ev.startTime || "-") + (ev.endTime ? " - " + ev.endTime : "") + " น.";
+
+    var dateText = ev.endDate && ev.endDate !== ev.date
+      ? formatThaiShortDate_(ev.date) + " - " + formatThaiShortDate_(ev.endDate)
+      : formatThaiShortDate_(ev.date);
+
+    var bodyContents = [
+      { type: "text", text: ev.title, weight: "bold", size: "md", wrap: true, color: "#1A1A1A" },
+      {
+        type: "box",
+        layout: "baseline",
+        margin: "md",
+        spacing: "sm",
+        contents: [
+          { type: "text", text: "วันที่", color: "#888888", size: "xs", flex: 2 },
+          { type: "text", text: dateText, color: "#333333", size: "xs", flex: 5, wrap: true }
+        ]
+      },
+      {
+        type: "box",
+        layout: "baseline",
+        margin: "xs",
+        spacing: "sm",
+        contents: [
+          { type: "text", text: "เวลา", color: "#888888", size: "xs", flex: 2 },
+          { type: "text", text: timeText, color: "#333333", size: "xs", flex: 5, wrap: true }
+        ]
+      }
+    ];
+
+    if (ev.location) {
+      bodyContents.push({
+        type: "box",
+        layout: "baseline",
+        margin: "xs",
+        spacing: "sm",
+        contents: [
+          { type: "text", text: "สถานที่", color: "#888888", size: "xs", flex: 2 },
+          { type: "text", text: ev.location, color: "#333333", size: "xs", flex: 5, wrap: true }
+        ]
+      });
+    }
+
+    if (ev.description) {
+      bodyContents.push({
+        type: "text",
+        text: ev.description,
+        size: "xs",
+        color: "#666666",
+        wrap: true,
+        margin: "md",
+        maxLines: 3
+      });
+    }
+
+    return {
+      type: "bubble",
+      size: "kilo",
+      header: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: primaryGroup.color || "#06C755",
+        paddingAll: "12px",
+        contents: [
+          { type: "text", text: groupNames || primaryGroup.name, color: "#FFFFFF", size: "xs", weight: "bold", wrap: true }
+        ]
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        contents: bodyContents
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        contents: [
+          {
+            type: "button",
+            style: "secondary",
+            height: "sm",
+            action: { type: "uri", label: "ดูในปฏิทินเต็ม", uri: liffUrl }
+          }
+        ]
+      }
+    };
+  });
+
+  return {
+    type: "flex",
+    altText: heading + " (" + events.length + " กิจกรรม)",
+    quickReply: quickReply,
+    contents: {
+      type: "carousel",
+      contents: bubbles
+    }
+  };
+}
+
+function buildMyPermissionFlex_(member, groupsMap, liffUrl) {
+  var viewNames = member.isSuperAdmin
+    ? "ทุกกลุ่ม (Super Admin)"
+    : (member.viewGroups || []).map(function(id) { return groupsMap[id] ? groupsMap[id].name : ""; }).filter(Boolean).join(", ") || "รออนุมัติสิทธิ์";
+
+  var postNames = member.isSuperAdmin
+    ? "ทุกกลุ่ม (Super Admin)"
+    : (member.postGroups || []).map(function(id) { return groupsMap[id] ? groupsMap[id].name : ""; }).filter(Boolean).join(", ") || "ไม่มี (เข้าดูอย่างเดียว)";
+
+  var footerButtons = [
+    {
+      type: "button",
+      style: "primary",
+      color: "#06C755",
+      height: "sm",
+      action: { type: "uri", label: "เปิดปฏิทินกิจกรรม", uri: liffUrl }
+    }
+  ];
+
+  if (member.isSuperAdmin || (member.postGroups && member.postGroups.length > 0)) {
+    footerButtons.push({
+      type: "button",
+      style: "secondary",
+      height: "sm",
+      margin: "sm",
+      action: { type: "uri", label: "+ ลงกิจกรรมใหม่", uri: liffUrl + "?mode=add" }
+    });
+  }
+
+  return {
+    type: "flex",
+    altText: "สิทธิ์การใช้งานของ " + member.realName,
+    quickReply: buildDefaultQuickReply_(),
+    contents: {
+      type: "bubble",
+      size: "kilo",
+      header: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: "#143326",
+        contents: [
+          { type: "text", text: "สิทธิ์การใช้งานของคุณ", color: "#80F0A8", size: "xs", weight: "bold" },
+          { type: "text", text: member.realName || member.lineName, color: "#FFFFFF", size: "md", weight: "bold", margin: "xs" }
+        ]
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        contents: [
+          { type: "text", text: "สิทธิ์เข้าดูปฏิทิน:", size: "xs", color: "#888888", weight: "bold" },
+          { type: "text", text: viewNames, size: "sm", wrap: true, color: "#222222" },
+          { type: "text", text: "สิทธิ์ลงกิจกรรม (Admin):", size: "xs", color: "#888888", weight: "bold", margin: "sm" },
+          { type: "text", text: postNames, size: "sm", wrap: true, color: "#222222" }
+        ]
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        contents: footerButtons
+      }
+    }
+  };
+}
+
+function buildQuickHelpMessage_(member, liffUrl) {
+  return {
+    type: "text",
+    text: "สวัสดีครับคุณ " + (member.realName || member.lineName) + "\nเลือกกดคำสั่งด้านล่างเพื่อเช็กตารางกิจกรรมตามสิทธิ์ของคุณได้ทันที หรือเปิดดูปฏิทินเต็มได้ที่:\n" + liffUrl,
+    quickReply: buildDefaultQuickReply_()
+  };
+}
+
+function buildDefaultQuickReply_() {
+  return {
+    items: [
+      { type: "action", action: { type: "message", label: "กิจกรรมวันนี้", text: "กิจกรรมวันนี้" } },
+      { type: "action", action: { type: "message", label: "สัปดาห์นี้", text: "กิจกรรมสัปดาห์นี้" } },
+      { type: "action", action: { type: "message", label: "เดือนนี้", text: "กิจกรรมเดือนนี้" } },
+      { type: "action", action: { type: "message", label: "สิทธิ์ของฉัน", text: "สิทธิ์ของฉัน" } }
+    ]
+  };
+}
+
+function replyLineMessage_(replyToken, messages, channelToken) {
+  UrlFetchApp.fetch("https://api.line.me/v2/bot/message/reply", {
+    method: "post",
+    contentType: "application/json",
+    headers: { Authorization: "Bearer " + channelToken },
+    payload: JSON.stringify({
+      replyToken: replyToken,
+      messages: messages
+    }),
+    muteHttpExceptions: true
+  });
+}
+
+function fetchLineBotUserDisplayName_(userId, channelToken) {
+  try {
+    var resp = UrlFetchApp.fetch("https://api.line.me/v2/bot/profile/" + encodeURIComponent(userId), {
+      method: "get",
+      headers: { Authorization: "Bearer " + channelToken },
+      muteHttpExceptions: true
+    });
+    if (resp.getResponseCode() === 200) {
+      var data = JSON.parse(resp.getContentText());
+      return data.displayName || "";
+    }
+  } catch (_) {}
+  return "";
+}
+
+function toIsoDateGas_(d) {
+  return Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd");
+}
+
+function formatThaiShortDate_(iso) {
+  if (!iso) return "-";
+  var parts = String(iso).split("-");
+  if (parts.length !== 3) return iso;
+  var y = Number(parts[0]) + 543;
+  var m = Number(parts[1]) - 1;
+  var d = Number(parts[2]);
+  return d + " " + (THAI_MONTHS_SHORT_[m] || "") + " " + y;
+}
+
+// ============================================================================
+// LIFF AUTH & GOOGLE SHEETS DATA LAYER
+// ============================================================================
 function verifyLineProfile_(accessToken) {
   var resp = UrlFetchApp.fetch("https://api.line.me/v2/profile", {
     method: "get",
@@ -103,7 +476,6 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-// ==================== SHEET INITIALIZATION ====================
 function ensureSheetsInitialized_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -248,7 +620,6 @@ function setConfigValue_(key, val) {
   sheet.appendRow([key, val]);
 }
 
-// ==================== AUTH & RBAC HELPERS ====================
 function getOrRegisterMember_(userId, displayName) {
   var members = getAllMembers_();
   for (var i = 0; i < members.length; i++) {
@@ -257,7 +628,7 @@ function getOrRegisterMember_(userId, displayName) {
     }
   }
 
-  // First member in the spreadsheet automatically becomes Super Admin
+  // First member automatically becomes Super Admin
   var isFirstUser = members.length === 0;
   var groups = getAllGroups_();
   var defaultGroup = getConfigValue_("defaultNewMemberGroup", "g_public");
@@ -306,7 +677,6 @@ function buildBootstrapForCaller_(caller) {
         });
       });
 
-  // Non-admin members only see their own member record; Super Admin sees all members for Settings
   var members = caller.isSuperAdmin ? getAllMembers_() : [caller];
 
   return {

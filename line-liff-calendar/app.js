@@ -334,8 +334,9 @@
       return;
     }
 
-    // Real LINE LIFF SDK Mode (with or without Google Sheets backend)
-    document.getElementById("demoBar").hidden = isLiveMode;
+    // Real LINE LIFF SDK Mode — keep UI completely clean (hide demo bar unless ?demo=1)
+    const showDemo = urlParams.get("demo") === "1";
+    document.getElementById("demoBar").hidden = !showDemo;
 
     try {
       await window.liff.init({ liffId: activeLiffId });
@@ -348,7 +349,7 @@
       state.currentUserId = profile.userId;
 
       if (isLiveMode) {
-        document.getElementById("authModeSubtitle").textContent = "ยืนยันตัวตนผ่าน LINE LIFF แล้ว";
+        document.getElementById("authModeSubtitle").textContent = "ยืนยันตัวตนผ่าน LINE แล้ว";
         const bootstrap = await callGasApi("bootstrap", {
           displayName: profile.displayName
         });
@@ -361,12 +362,13 @@
           renderAll();
           if (me && !me.department) {
             openProfileDialog();
+          } else {
+            applyDeepLinkMode();
           }
         }
       } else {
         // Standalone LIFF Auth + Local Preview DB (before Google Sheets is attached)
-        document.getElementById("authModeSubtitle").textContent =
-          "ยืนยันตัวตน LINE จริงแล้ว (โหมดทดสอบก่อนเชื่อม Google Sheets)";
+        document.getElementById("authModeSubtitle").textContent = "ยืนยันตัวตนผ่าน LINE แล้ว";
         let existing = db.members.find((m) => m.userId === profile.userId);
         if (!existing) {
           const allGroupIds = db.groups.map((g) => g.id);
@@ -387,10 +389,48 @@
           existing.pictureUrl = profile.pictureUrl;
         }
         renderAll();
+        applyDeepLinkMode();
       }
     } catch (err) {
       showToast(`เชื่อมต่อ LINE LIFF ไม่สำเร็จ: ${err.message}`);
       renderAll();
+    }
+  }
+
+  function applyDeepLinkMode() {
+    const params = new URLSearchParams(window.location.search);
+    let mode = params.get("mode");
+    // Support LINE LIFF liff.state redirect parameter
+    if (!mode && params.get("liff.state")) {
+      const stateStr = params.get("liff.state");
+      const qIdx = stateStr.indexOf("?");
+      if (qIdx >= 0) {
+        mode = new URLSearchParams(stateStr.slice(qIdx + 1)).get("mode");
+      }
+    }
+    if (!mode) return;
+
+    const me = getCurrentMember();
+    if (mode === "agenda") {
+      state.activePrimaryTab = "calendar";
+      state.calendarViewMode = "agenda";
+      renderAll();
+    } else if (mode === "settings") {
+      if (me?.isSuperAdmin) {
+        state.activePrimaryTab = "settings";
+        renderAll();
+      } else {
+        showToast("เมนูตั้งค่าสำหรับผู้ดูแลหลัก (Super Admin) เท่านั้น");
+      }
+    } else if (mode === "add") {
+      const canPost = me?.isSuperAdmin || (me?.postGroups && me.postGroups.length > 0);
+      if (canPost) {
+        openEventFormDialog();
+      } else {
+        showToast("บัญชีของคุณมีสิทธิ์เข้าดูอย่างเดียว ไม่สามารถลงกิจกรรมได้");
+      }
+    } else if (mode === "profile") {
+      openProfileDialog();
     }
   }
 
@@ -482,15 +522,21 @@
       ? db.groups
       : db.groups.filter((g) => (member.postGroups || []).includes(g.id));
 
-    document.getElementById("greetingLine").textContent =
-      allowedGroups.length > 0
-        ? `ดูได้ ${allowedGroups.length} กลุ่ม`
-        : "รออนุมัติสิทธิ์เข้าดู";
+    const greetingEl = document.getElementById("greetingLine");
+    if (greetingEl) {
+      greetingEl.textContent =
+        allowedGroups.length > 0
+          ? `ดูได้ ${allowedGroups.length} กลุ่ม`
+          : "รออนุมัติสิทธิ์เข้าดู";
+    }
 
-    document.getElementById("postCapabilityBadge").textContent =
-      postGroups.length > 0
-        ? ` • ลงกิจกรรมได้ ${postGroups.length} กลุ่ม`
-        : " • เข้าดูอย่างเดียว";
+    const postBadgeEl = document.getElementById("postCapabilityBadge");
+    if (postBadgeEl) {
+      postBadgeEl.textContent =
+        postGroups.length > 0
+          ? ` • ลงกิจกรรมได้ ${postGroups.length} กลุ่ม`
+          : " • เข้าดูอย่างเดียว";
+    }
 
     const strip = document.getElementById("groupFilterStrip");
     if (allowedGroups.length === 0) {
@@ -1118,7 +1164,7 @@
 
     // Profile buttons
     document.getElementById("btnProfilePill").addEventListener("click", openProfileDialog);
-    document.getElementById("btnEditMyProfile").addEventListener("click", openProfileDialog);
+    document.getElementById("btnEditMyProfile")?.addEventListener("click", openProfileDialog);
 
     document.getElementById("profileForm").addEventListener("submit", async (e) => {
       e.preventDefault();

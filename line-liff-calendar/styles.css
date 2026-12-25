@@ -456,6 +456,10 @@ textarea {
 }
 
 /* ==================== FILTER STRIP ==================== */
+.filter-bar-clean {
+  margin-bottom: 0.6rem;
+}
+
 .access-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -488,8 +492,7 @@ textarea {
   align-items: center;
   gap: 0.4rem;
   overflow-x: auto;
-  margin-top: 0.5rem;
-  padding-bottom: 2px;
+  padding: 2px 0;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
