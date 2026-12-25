@@ -427,17 +427,17 @@
       avatarEl.style.backgroundColor = member.avatarColor || "#06C755";
     }
 
-    document.getElementById("currentUserName").textContent = `${member.realName} (LINE: ${member.lineName})`;
+    document.getElementById("currentUserName").textContent = member.realName || member.lineName;
 
     const viewCount = member.isSuperAdmin ? db.groups.length : (member.viewGroups || []).length;
     const postCount = member.isSuperAdmin ? db.groups.length : (member.postGroups || []).length;
     const roleDesc = member.isSuperAdmin
-      ? "ผู้ดูแลหลัก • ดู/ลงกิจกรรมได้ทุกกลุ่ม"
+      ? "ผู้ดูแลหลัก"
       : postCount > 0
-      ? `ดูได้ ${viewCount} กลุ่ม • ลงกิจกรรมได้ ${postCount} กลุ่ม`
+      ? `ดู ${viewCount} • ลง ${postCount} กลุ่ม`
       : viewCount > 0
-      ? `สมาชิก • ดูได้ ${viewCount} กลุ่ม`
-      : "รออนุมัติสิทธิ์การเข้าดู";
+      ? `ดูได้ ${viewCount} กลุ่ม`
+      : "รออนุมัติสิทธิ์";
     document.getElementById("currentUserRoleSummary").textContent = roleDesc;
 
     // Show/hide Settings Tab (Super Admin only)
@@ -484,13 +484,13 @@
 
     document.getElementById("greetingLine").textContent =
       allowedGroups.length > 0
-        ? `กลุ่มที่คุณมีสิทธิ์เข้าดู (${allowedGroups.length} ระดับ/กลุ่ม):`
-        : "บัญชีของคุณยังไม่ได้รับอนุมัติระดับสิทธิ์ กรุณาติดต่อผู้ดูแลระบบ";
+        ? `ดูได้ ${allowedGroups.length} กลุ่ม`
+        : "รออนุมัติสิทธิ์เข้าดู";
 
     document.getElementById("postCapabilityBadge").textContent =
       postGroups.length > 0
-        ? ` • สิทธิ์ลงกิจกรรม: ${postGroups.map((g) => g.name).join(", ")}`
-        : " • สิทธิ์: เข้าดูอย่างเดียว";
+        ? ` • ลงกิจกรรมได้ ${postGroups.length} กลุ่ม`
+        : " • เข้าดูอย่างเดียว";
 
     const strip = document.getElementById("groupFilterStrip");
     if (allowedGroups.length === 0) {
@@ -795,9 +795,9 @@
                 </div>
               </div>
             </th>
-            <td data-group-label="ตั้งค่าด่วน">
-              <div style="display:flex;flex-direction:column;gap:0.35rem;align-items:flex-start;">
-                <label class="check-pill" style="background:var(--bg-subtle);">
+            <td data-group-label="ตั้งค่าด่วน" data-quick-cell="true">
+              <div class="quick-preset-box">
+                <label class="check-pill" style="background:var(--bg-surface);width:fit-content;">
                   <input type="checkbox"
                     data-toggle-super="${escapeHtml(m.userId)}"
                     ${m.isSuperAdmin ? "checked" : ""}
@@ -806,11 +806,11 @@
                 </label>
                 <select
                   data-quick-preset="${escapeHtml(m.userId)}"
+                  class="quick-preset-select"
                   aria-label="ปุ่มลัดตั้งสิทธิ์ลำดับขั้นของ ${escapeHtml(m.realName)}"
-                  style="font-size:0.76rem;padding:0.22rem 0.45rem;border-radius:6px;border:1px solid var(--border-strong);max-width:190px;"
                   ${m.isSuperAdmin ? "disabled" : ""}
                 >
-                  <option value="">ปุ่มลัดติ๊กสิทธิ์...</option>
+                  <option value="">ปุ่มลัดติ๊กลำดับขั้น...</option>
                   ${tierOptions}
                   <option value="all_view">ติ๊ก "ดู" ทุกกลุ่ม</option>
                   <option value="clear_all">ล้างสิทธิ์ทั้งหมด</option>
