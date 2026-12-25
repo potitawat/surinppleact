@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>ปฏิทินกิจกรรมองค์กร — LINE LIFF</title>
+  <meta name="description" content="ระบบปฏิทินกิจกรรมออนไลน์เชื่อมต่อ LINE LIFF พร้อมระบบแบ่งระดับสิทธิ์การเข้าดูและสิทธิ์ลงกิจกรรมรายบุคคล" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- Official LINE LIFF SDK v2 -->
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
+  <script src="./config.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <!-- Demo / Simulator Banner (Automatically hidden when LIFF_ID is configured) -->
+  <div id="demoBar" class="demo-bar">
+    <div class="demo-bar-inner">
+      <div>
+        <span class="demo-badge">โหมดจำลอง LINE LIFF</span>
+        <span>สลับบัญชีด้านขวาเพื่อทดสอบมุมมองตามระดับสิทธิ์ต่างๆ</span>
+      </div>
+      <div class="demo-switcher">
+        <label for="demoUserSelect">บัญชี LINE ที่กำลังใช้งาน:</label>
+        <select id="demoUserSelect" aria-label="เลือกบัญชีผู้ใช้จำลอง"></select>
+        <button type="button" id="btnSimulateNewUser" class="btn btn-sm btn-secondary">+ จำลองสมาชิกใหม่เข้า LIFF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sticky Header -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-group">
+        <div class="line-logo-mark" aria-hidden="true">LINE</div>
+        <div>
+          <h1 id="orgTitle" class="app-title">ปฏิทินกิจกรรมองค์กร</h1>
+          <p id="authModeSubtitle" class="app-subtitle">ยืนยันตัวตนผ่าน LINE LIFF</p>
+        </div>
+      </div>
+
+      <button type="button" id="btnProfilePill" class="user-pill" aria-label="ข้อมูลโปรไฟล์และสิทธิ์ของฉัน">
+        <span id="currentUserAvatar" class="avatar">ส</span>
+        <span class="user-meta">
+          <span id="currentUserName" class="user-name">กำลังโหลด...</span>
+          <span id="currentUserRoleSummary" class="user-role-summary">ตรวจสอบสิทธิ์...</span>
+        </span>
+      </button>
+    </div>
+
+    <!-- Primary Tabs: Calendar & Settings (Settings shown only to Super Admin) -->
+    <div class="nav-tabs-bar">
+      <div class="primary-tabs" role="tablist" aria-label="เมนูหลักของระบบ">
+        <button type="button" id="tabBtnCalendar" role="tab" class="tab-btn" aria-selected="true">
+          ปฏิทินกิจกรรม
+        </button>
+        <button type="button" id="tabBtnSettings" role="tab" class="tab-btn" aria-selected="false" hidden>
+          ตั้งค่าสิทธิ์สมาชิก (Settings)
+        </button>
+      </div>
+
+      <div id="headerActionSlot">
+        <button type="button" id="btnNewEventTop" class="btn btn-primary btn-sm" hidden>
+          + ลงกิจกรรม
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- ==================== TAB 1: CALENDAR VIEW ==================== -->
+    <section id="panelCalendar" role="tabpanel" aria-labelledby="tabBtnCalendar">
+      <!-- Current User Permission Summary & Group Filter Chips -->
+      <div class="access-card">
+        <div class="access-row">
+          <div>
+            <strong id="greetingLine">สิทธิ์การเข้าดูของคุณ</strong>
+            <span id="postCapabilityBadge" class="app-subtitle"></span>
+          </div>
+          <button type="button" id="btnEditMyProfile" class="btn btn-secondary btn-sm">
+            แก้ไขชื่อ/แผนกของฉัน
+          </button>
+        </div>
+        <div id="groupFilterStrip" class="filter-strip" aria-label="ตัวกรองระดับและกลุ่มสิทธิ์"></div>
+      </div>
+
+      <div class="calendar-workspace">
+        <div class="calendar-grid-layout">
+          <!-- Left: Month Grid or Full Agenda -->
+          <div class="panel-card">
+            <div class="calendar-toolbar">
+              <div class="month-nav">
+                <button type="button" id="btnPrevMonth" class="btn btn-secondary btn-sm" aria-label="เดือนก่อนหน้า">&lsaquo;</button>
+                <h2 id="monthYearLabel" class="month-label">-</h2>
+                <button type="button" id="btnNextMonth" class="btn btn-secondary btn-sm" aria-label="เดือนถัดไป">&rsaquo;</button>
+                <button type="button" id="btnToday" class="btn btn-secondary btn-sm">วันนี้</button>
+              </div>
+
+              <div class="view-toggle" role="group" aria-label="สลับมุมมองปฏิทิน">
+                <button type="button" id="btnViewMonth" aria-pressed="true">รายเดือน</button>
+                <button type="button" id="btnViewAgenda" aria-pressed="false">รายการ (Agenda)</button>
+              </div>
+            </div>
+
+            <!-- Month View Container -->
+            <div id="monthGridContainer">
+              <div class="weekdays-row" aria-hidden="true">
+                <span>อา.</span><span>จ.</span><span>อ.</span><span>พ.</span><span>พฤ.</span><span>ศ.</span><span>ส.</span>
+              </div>
+              <div id="calendarDaysGrid" class="days-grid"></div>
+            </div>
+
+            <!-- Agenda View Container -->
+            <div id="agendaListContainer" class="event-list" hidden></div>
+          </div>
+
+          <!-- Right / Bottom: Selected Date Events -->
+          <div id="selectedDayPanel" class="panel-card">
+            <div class="day-detail-header">
+              <div>
+                <h3 id="selectedDateHeading" style="font-size: 1rem; font-weight: 700;">กิจกรรมในวันที่เลือก</h3>
+                <p id="selectedDateCount" class="app-subtitle">0 กิจกรรม</p>
+              </div>
+              <button type="button" id="btnAddOnSelectedDate" class="btn btn-primary btn-sm" hidden>
+                + ลงกิจกรรมวันนี้
+              </button>
+            </div>
+            <div id="selectedDateEvents" class="event-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Floating Action Button (Only shown if user has postGroups.length > 0) -->
+      <button type="button" id="fabNewEvent" class="btn btn-primary fab-post" hidden>
+        + ลงกิจกรรม
+      </button>
+    </section>
+
+    <!-- ==================== TAB 2: SETTINGS (SUPER ADMIN) ==================== -->
+    <section id="panelSettings" role="tabpanel" aria-labelledby="tabBtnSettings" hidden>
+      <div class="settings-header-card">
+        <div class="access-row">
+          <div>
+            <h2 style="font-size: 1.15rem; font-weight: 700;">ตั้งค่าสิทธิ์สมาชิกและระดับกลุ่ม (Settings)</h2>
+            <p class="app-subtitle">
+              ติ๊กเลือกช่อง <strong>"ดู"</strong> (สิทธิ์เห็นปฏิทิน) และ <strong>"ลง"</strong> (สิทธิ์เป็น Admin ลงกิจกรรมประจำระดับ/กลุ่ม) ได้ทั้งแบบลำดับขั้นและแยกกลุ่มอิสระ
+            </p>
+          </div>
+          <div class="view-toggle" role="group" aria-label="ส่วนการตั้งค่า">
+            <button type="button" id="btnSubTabMembers" aria-pressed="true">สิทธิ์สมาชิก (<span id="memberTotalCount">0</span>)</button>
+            <button type="button" id="btnSubTabGroups" aria-pressed="false">จัดการระดับ/กลุ่ม (<span id="groupTotalCount">0</span>)</button>
+          </div>
+        </div>
+
+        <!-- Member Search & Layout Toggle -->
+        <div id="memberSettingsToolbar" class="settings-toolbar">
+          <input type="text" id="memberSearchInput" class="search-input" placeholder="ค้นหาชื่อจริง, ชื่อ LINE หรือแผนก..." aria-label="ค้นหาสมาชิก" />
+          <select id="memberRoleFilter" aria-label="กรองตามประเภทสิทธิ์" style="padding: 0.48rem 0.7rem; border-radius: 8px; border: 1px solid var(--border-strong);">
+            <option value="all">สมาชิกทั้งหมด</option>
+            <option value="poster">เฉพาะคนที่มีสิทธิ์ลงกิจกรรม (Admin ระดับ)</option>
+            <option value="super">เฉพาะผู้ดูแลหลัก (Super Admin)</option>
+            <option value="unassigned">ยังไม่ได้กำหนดสิทธิ์เข้าดู</option>
+          </select>
+          <button type="button" id="btnToggleMobileCardMode" class="btn btn-secondary btn-sm">
+            สลับมุมมองการ์ด/ตาราง
+          </button>
+        </div>
+      </div>
+
+      <!-- Sub-panel A: Member Checkbox Matrix -->
+      <div id="subPanelMembers">
+        <div tabindex="0" role="region" aria-labelledby="permTableCaption" class="table-wrapper">
+          <table id="permMatrixTable" class="perm-table is-card-mode">
+            <caption id="permTableCaption">
+              ตารางกำหนดสิทธิ์รายบุคคล — การติ๊กช่อง "ลง" จะติ๊กช่อง "ดู" ของระดับ/กลุ่มนั้นให้อัตโนมัติ
+            </caption>
+            <thead id="permTableHead"></thead>
+            <tbody id="permTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Sub-panel B: Manage Levels & Groups (5-10+ groups) -->
+      <div id="subPanelGroups" hidden>
+        <div class="settings-header-card">
+          <div class="access-row">
+            <div>
+              <h3 style="font-size: 1rem; font-weight: 700;">ระดับและกลุ่มสิทธิ์ทั้งหมด</h3>
+              <p class="app-subtitle">รองรับทั้งระดับแบบลำดับขั้น (ใช้ปุ่มลัดติ๊ก 1 ถึง N ได้) และกลุ่มแผนกแยกอิสระ</p>
+            </div>
+            <button type="button" id="btnOpenNewGroupModal" class="btn btn-primary btn-sm">
+              + เพิ่มระดับ/กลุ่มใหม่
+            </button>
+          </div>
+
+          <div style="margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px solid var(--border-subtle); display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
+            <label for="defaultNewMemberGroupSelect" style="font-size: 0.86rem; font-weight: 600;">
+              สิทธิ์เริ่มต้นเมื่อมีคนเข้าผ่าน LINE ครั้งแรก:
+            </label>
+            <select id="defaultNewMemberGroupSelect" style="padding: 0.45rem 0.7rem; border-radius: 8px; border: 1px solid var(--border-strong);"></select>
+          </div>
+        </div>
+
+        <div id="groupsManageGrid" class="groups-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== DIALOG 1: CREATE / EDIT EVENT ==================== -->
+  <dialog id="eventFormDialog" closedby="any" aria-labelledby="eventFormDialogTitle">
+    <form id="eventForm" method="dialog">
+      <div class="dialog-header">
+        <h1 id="eventFormDialogTitle">ลงกิจกรรมใหม่</h1>
+        <button type="button" class="btn btn-secondary btn-sm" data-close-dialog="eventFormDialog">ปิด</button>
+      </div>
+      <div class="dialog-body">
+        <input type="hidden" id="eventIdInput" />
+
+        <div class="form-field">
+          <label for="eventTitleInput">ชื่อกิจกรรม *</label>
+          <input type="text" id="eventTitleInput" required placeholder="เช่น ประชุมวางแผนประจำเดือน" autofocus />
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="eventDateInput">วันที่เริ่ม *</label>
+            <input type="date" id="eventDateInput" required />
+          </div>
+          <div class="form-field">
+            <label for="eventEndDateInput">วันที่สิ้นสุด</label>
+            <input type="date" id="eventEndDateInput" />
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="eventStartTimeInput">เวลาเริ่ม</label>
+            <input type="time" id="eventStartTimeInput" value="09:00" />
+          </div>
+          <div class="form-field">
+            <label for="eventEndTimeInput">เวลาสิ้นสุด</label>
+            <input type="time" id="eventEndTimeInput" value="10:30" />
+          </div>
+        </div>
+
+        <label class="check-pill" style="padding-left: 0;">
+          <input type="checkbox" id="eventAllDayInput" />
+          <span>กิจกรรมตลอดทั้งวัน (ไม่ระบุเวลา)</span>
+        </label>
+
+        <div class="form-field">
+          <label for="eventLocationInput">สถานที่ / ลิงก์ประชุม</label>
+          <input type="text" id="eventLocationInput" placeholder="เช่น ห้องประชุมชั้น 3 หรือลิงก์ออนไลน์" />
+        </div>
+
+        <div class="form-field">
+          <label>ระดับ/กลุ่มที่มีสิทธิ์เห็นกิจกรรมนี้ * <span class="app-subtitle">(เลือกได้เฉพาะกลุ่มที่คุณเป็น Admin ลงกิจกรรมได้)</span></label>
+          <div id="eventAllowedGroupsBox" class="checkbox-grid"></div>
+        </div>
+
+        <div class="form-field">
+          <label for="eventDescInput">รายละเอียดเพิ่มเติม</label>
+          <textarea id="eventDescInput" rows="3" placeholder="รายละเอียดการเตรียมตัว หรือหมายเหตุ..."></textarea>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="eventFormDialog">ยกเลิก</button>
+        <button type="submit" id="btnSaveEvent" class="btn btn-primary">บันทึกกิจกรรม</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== DIALOG 2: VIEW EVENT DETAILS ==================== -->
+  <dialog id="eventDetailDialog" closedby="any" aria-labelledby="detailDialogTitle">
+    <div class="dialog-header">
+      <h1 id="detailDialogTitle">รายละเอียดกิจกรรม</h1>
+      <button type="button" class="btn btn-secondary btn-sm" data-close-dialog="eventDetailDialog">ปิด</button>
+    </div>
+    <div id="eventDetailBody" class="dialog-body"></div>
+    <div class="dialog-footer">
+      <button type="button" id="btnExportIcs" class="btn btn-secondary btn-sm">บันทึกลงปฏิทินมือถือ (.ics)</button>
+      <button type="button" id="btnDeleteEvent" class="btn btn-danger btn-sm" hidden>ลบกิจกรรม</button>
+      <button type="button" id="btnEditEvent" class="btn btn-primary btn-sm" hidden>แก้ไขกิจกรรม</button>
+    </div>
+  </dialog>
+
+  <!-- ==================== DIALOG 3: ADD / EDIT LEVEL OR GROUP ==================== -->
+  <dialog id="groupFormDialog" closedby="any" aria-labelledby="groupDialogTitle">
+    <form id="groupForm" method="dialog">
+      <div class="dialog-header">
+        <h1 id="groupDialogTitle">เพิ่มระดับ/กลุ่มสิทธิ์</h1>
+        <button type="button" class="btn btn-secondary btn-sm" data-close-dialog="groupFormDialog">ปิด</button>
+      </div>
+      <div class="dialog-body">
+        <input type="hidden" id="groupIdInput" />
+        <div class="form-field">
+          <label for="groupNameInput">ชื่อระดับหรือกลุ่มสิทธิ์ *</label>
+          <input type="text" id="groupNameInput" required placeholder="เช่น ระดับ 5 - ที่ปรึกษา หรือ ฝ่ายบัญชี" autofocus />
+        </div>
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="groupKindSelect">รูปแบบกลุ่ม</label>
+            <select id="groupKindSelect">
+              <option value="tier">แบบลำดับขั้น (ใช้ปุ่มลัดสูงดูต่ำได้)</option>
+              <option value="group">แบบแยกกลุ่มอิสระ (แผนก/โครงการ)</option>
+            </select>
+          </div>
+          <div class="form-field" id="groupRankField">
+            <label for="groupRankInput">ลำดับขั้น (ตัวเลข 1-10)</label>
+            <input type="text" id="groupRankInput" value="1" inputmode="numeric" />
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="groupColorSelect">สีสัญลักษณ์บนปฏิทิน</label>
+          <select id="groupColorSelect">
+            <option value="#06C755">เขียว LINE (Emerald)</option>
+            <option value="#0284C7">ฟ้า (Sky Blue)</option>
+            <option value="#2563EB">น้ำเงิน (Royal Blue)</option>
+            <option value="#0D9488">เขียวน้ำทะเล (Teal)</option>
+            <option value="#D97706">ส้มอำพัน (Amber)</option>
+            <option value="#EA580C">ส้มสด (Orange)</option>
+            <option value="#E11D48">แดงกุหลาบ (Rose)</option>
+            <option value="#475569">เทาเข้ม (Slate)</option>
+          </select>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="groupFormDialog">ยกเลิก</button>
+        <button type="submit" class="btn btn-primary">บันทึกกลุ่มสิทธิ์</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== DIALOG 4: MEMBER PROFILE REGISTRATION ==================== -->
+  <dialog id="profileDialog" closedby="any" aria-labelledby="profileDialogTitle">
+    <form id="profileForm" method="dialog">
+      <div class="dialog-header">
+        <h1 id="profileDialogTitle">ข้อมูลสมาชิก (เชื่อมบัญชี LINE)</h1>
+        <button type="button" class="btn btn-secondary btn-sm" data-close-dialog="profileDialog">ปิด</button>
+      </div>
+      <div class="dialog-body">
+        <p class="app-subtitle">ระบุชื่อ-นามสกุลหรือชื่อที่ผู้ดูแลจำได้ง่าย เพื่อให้ผู้ดูแลกำหนดระดับสิทธิ์การดูและลงกิจกรรมให้ตรงกับคุณ</p>
+        <div class="form-field">
+          <label for="profileRealNameInput">ชื่อที่ใช้แสดงในระบบ *</label>
+          <input type="text" id="profileRealNameInput" required placeholder="เช่น สมชาย ใจดี" autofocus />
+        </div>
+        <div class="form-field">
+          <label for="profileDeptInput">สังกัด / แผนก / ตำแหน่ง</label>
+          <input type="text" id="profileDeptInput" placeholder="เช่น ฝ่ายขาย / หัวหน้าทีม" />
+        </div>
+        <div id="myPermissionReadout" style="background: var(--bg-subtle); padding: 0.75rem; border-radius: 10px; font-size: 0.84rem;"></div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="profileDialog">ปิด</button>
+        <button type="submit" class="btn btn-primary">บันทึกข้อมูล</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toastMsg" class="toast-msg" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
